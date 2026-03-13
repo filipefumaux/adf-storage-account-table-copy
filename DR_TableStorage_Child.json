@@ -1,0 +1,90 @@
+{
+    "name": "DR_TableStorage_Child",
+    "properties": {
+        "description": "Execution layer. Discovers tables via Azure Control Plane (bypassing SHIR blocks) and copies data via JIT Account Keys.",
+        "parameters": {
+            "SourceResourceId": { "type": "string" },
+            "SourceAccountName": { "type": "string" },
+            "DestAccountName": { "type": "string" },
+            "SourceAccountKey": { "type": "string" },
+            "DestAccountKey": { "type": "string" },
+            "DeltaStartTime": { "type": "string" }
+        },
+        "activities": [
+            {
+                "name": "Get_Table_List_ARM",
+                "type": "WebActivity",
+                "dependsOn": [],
+                "policy": { "timeout": "0.00:10:00", "retry": 2, "retryIntervalInSeconds": 30 },
+                "typeProperties": {
+                    "method": "GET",
+                    "url": {
+                        "value": "@concat('https://management.azure.com', pipeline().parameters.SourceResourceId, '/tableServices/default/tables?api-version=2023-01-01')",
+                        "type": "Expression"
+                    },
+                    "authentication": { "type": "MSI", "resource": "https://management.azure.com/" }
+                }
+            },
+            {
+                "name": "ForEach_Table",
+                "type": "ForEach",
+                "dependsOn": [
+                    { "activity": "Get_Table_List_ARM", "dependencyConditions": ["Succeeded"] }
+                ],
+                "typeProperties": {
+                    "items": { "value": "@activity('Get_Table_List_ARM').output.value", "type": "Expression" },
+                    "isSequential": false,
+                    "batchCount": 5,
+                    "activities": [
+                        {
+                            "name": "Copy_Table_Data",
+                            "type": "Copy",
+                            "policy": { 
+                                "timeout": "0.12:00:00", 
+                                "retry": 3, 
+                                "retryIntervalInSeconds": 30,
+                                "secureInput": true,
+                                "secureOutput": false
+                            },
+                            "typeProperties": {
+                                "source": {
+                                    "type": "AzureTableSource",
+                                    "azureTableSourceQuery": "@concat('Timestamp ge datetime''', pipeline().parameters.DeltaStartTime, '''')",
+                                    "ignoreEmptyRecord": false
+                                },
+                                "sink": {
+                                    "type": "AzureTableSink",
+                                    "azureTableInsertType": "Replace",
+                                    "writeBatchSize": 10000
+                                },
+                                "enableStaging": false
+                            },
+                            "inputs": [
+                                {
+                                    "referenceName": "DS_Dynamic_AzureTable",
+                                    "type": "DatasetReference",
+                                    "parameters": {
+                                        "StorageAccountName": "@pipeline().parameters.SourceAccountName",
+                                        "TableName": "@item().name",
+                                        "StorageAccountKey": "@pipeline().parameters.SourceAccountKey"
+                                    }
+                                }
+                            ],
+                            "outputs": [
+                                {
+                                    "referenceName": "DS_Dynamic_AzureTable",
+                                    "type": "DatasetReference",
+                                    "parameters": {
+                                        "StorageAccountName": "@pipeline().parameters.DestAccountName",
+                                        "TableName": "@item().name",
+                                        "StorageAccountKey": "@pipeline().parameters.DestAccountKey"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}

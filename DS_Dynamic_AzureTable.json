@@ -1,0 +1,40 @@
+{
+    "name": "DS_Dynamic_AzureTable",
+    "properties": {
+        "description": "Bridges the primitive string keys safely down into the Linked Service.",
+        "linkedServiceName": {
+            "referenceName": "LS_TableStorage_Dynamic",
+            "type": "LinkedServiceReference",
+            "parameters": {
+                "StorageAccountName": {
+                    "value": "@dataset().StorageAccountName",
+                    "type": "Expression"
+                },
+                "StorageAccountKey": {
+                    "value": "@dataset().StorageAccountKey",
+                    "type": "Expression"
+                }
+            }
+        },
+        "parameters": {
+            "StorageAccountName": {
+                "type": "string"
+            },
+            "TableName": {
+                "type": "string"
+            },
+            "StorageAccountKey": {
+                "type": "string"
+            }
+        },
+        "annotations": [],
+        "type": "AzureTable",
+        "schema": [],
+        "typeProperties": {
+            "tableName": {
+                "value": "@dataset().TableName",
+                "type": "Expression"
+            }
+        }
+    }
+}

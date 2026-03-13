@@ -1,0 +1,27 @@
+{
+    "name": "LS_TableStorage_Dynamic",
+    "properties": {
+        "description": "Connects to Table Storage via SHIR using JIT Account Keys. Bypasses MSI SHIR limits.",
+        "parameters": {
+            "StorageAccountName": {
+                "type": "String"
+            },
+            "StorageAccountKey": {
+                "type": "String"
+            }
+        },
+        "annotations": [],
+        "type": "AzureTableStorage",
+        "connectVia": {
+            "referenceName": "YOUR_SHIR_NAME_HERE",
+            "type": "IntegrationRuntimeReference"
+        },
+        "typeProperties": {
+            "serviceEndpoint": "@{concat('https://', linkedService().StorageAccountName, '.table.core.windows.net/')}",
+            "accountKey": {
+                "type": "SecureString",
+                "value": "@linkedService().StorageAccountKey"
+            }
+        }
+    }
+}

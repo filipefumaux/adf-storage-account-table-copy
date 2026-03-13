@@ -1,0 +1,79 @@
+{
+    "name": "DR_TableStorage_Orchestrator",
+    "properties": {
+        "description": "Orchestration layer. Iterates accounts, fetches JIT Account Keys securely via ARM, and triggers the Child executor.",
+        "parameters": {
+            "DeltaStartTime": {
+                "type": "string",
+                "defaultValue": "1900-01-01T00:00:00Z"
+            }
+        },
+        "activities": [
+            {
+                "name": "Lookup_Account_CSV",
+                "type": "Lookup",
+                "typeProperties": {
+                    "source": { "type": "DelimitedTextSource" },
+                    "dataset": { "referenceName": "DS_AccountList_CSV", "type": "DatasetReference" },
+                    "firstRowOnly": false
+                }
+            },
+            {
+                "name": "ForEach_StorageAccount",
+                "type": "ForEach",
+                "dependsOn": [
+                    { "activity": "Lookup_Account_CSV", "dependencyConditions": ["Succeeded"] }
+                ],
+                "typeProperties": {
+                    "items": { "value": "@activity('Lookup_Account_CSV').output.value", "type": "Expression" },
+                    "isSequential": false,
+                    "batchCount": 10,
+                    "activities": [
+                        {
+                            "name": "Get_Source_Key",
+                            "type": "WebActivity",
+                            "policy": { "timeout": "0.00:10:00", "retry": 2, "retryIntervalInSeconds": 30, "secureOutput": true },
+                            "typeProperties": {
+                                "method": "POST",
+                                "url": { "value": "@concat('https://management.azure.com', item().SourceResourceId, '/listKeys?api-version=2023-01-01')", "type": "Expression" },
+                                "body": { "value": "@json('{}')", "type": "Expression" },
+                                "authentication": { "type": "MSI", "resource": "https://management.azure.com/" }
+                            }
+                        },
+                        {
+                            "name": "Get_Dest_Key",
+                            "type": "WebActivity",
+                            "policy": { "timeout": "0.00:10:00", "retry": 2, "retryIntervalInSeconds": 30, "secureOutput": true },
+                            "typeProperties": {
+                                "method": "POST",
+                                "url": { "value": "@concat('https://management.azure.com', item().DestResourceId, '/listKeys?api-version=2023-01-01')", "type": "Expression" },
+                                "body": { "value": "@json('{}')", "type": "Expression" },
+                                "authentication": { "type": "MSI", "resource": "https://management.azure.com/" }
+                            }
+                        },
+                        {
+                            "name": "Execute_Child_Pipeline",
+                            "type": "ExecutePipeline",
+                            "dependsOn": [
+                                { "activity": "Get_Source_Key", "dependencyConditions": ["Succeeded"] },
+                                { "activity": "Get_Dest_Key", "dependencyConditions": ["Succeeded"] }
+                            ],
+                            "typeProperties": {
+                                "pipeline": { "referenceName": "DR_TableStorage_Child", "type": "PipelineReference" },
+                                "waitOnCompletion": true,
+                                "parameters": {
+                                    "SourceResourceId": "@item().SourceResourceId",
+                                    "SourceAccountName": "@split(item().SourceResourceId, '/')[8]",
+                                    "DestAccountName": "@split(item().DestResourceId, '/')[8]",
+                                    "SourceAccountKey": { "value": "@activity('Get_Source_Key').output.keys[0].value", "type": "Expression" },
+                                    "DestAccountKey": { "value": "@activity('Get_Dest_Key').output.keys[0].value", "type": "Expression" },
+                                    "DeltaStartTime": "@pipeline().parameters.DeltaStartTime"
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}
